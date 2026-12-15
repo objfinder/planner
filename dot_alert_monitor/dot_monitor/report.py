@@ -42,15 +42,24 @@ _FONT_LINKS = """<link rel="preconnect" href="https://fonts.googleapis.com">
 
 
 def safe_slug(event_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", event_id)
+    return re.sub(r"[^A-Za-z0-9_-]", "_", (event_id or "").strip())
+
+
+def _report_href(filename: str) -> str:
+    """Return extensionless URL slug for GitHub Pages / local server (e.g. GRB261205A.html -> GRB261205A)."""
+    name = (filename or "").strip()
+    return name[:-5] if name.endswith(".html") else name
 
 
 def alert_report_filename(canonical_event_id: str, source_id: str) -> str:
     return f"{safe_slug(canonical_event_id)}__{safe_slug(source_id)[:64]}.html"
 
 
+PLANNER_BASE_URL = "https://objfinder.github.io/planner/"
+
+
 def _planner_url(ra_deg: float, dec_deg: float, event_id: str) -> str:
-    return f"planner/?ra={ra_deg:.6f}&dec={dec_deg:.6f}&name={quote(event_id, safe='')}"
+    return f"{PLANNER_BASE_URL}?ra={ra_deg:.6f}&dec={dec_deg:.6f}&name={quote(event_id, safe='')}"
 
 
 def _format_source_display(source_id: str) -> tuple[str, str | None]:
@@ -328,7 +337,7 @@ def generate_html_report(
             la_title = html.escape(str(la.get("title") or la.get("raw_event_id") or ""))
             la_rep = str(la.get("report_path") or "").strip()
             title_cell = (
-                f'<a href="{html.escape(la_rep)}">{la_title}</a>'
+                f'<a href="{html.escape(_report_href(la_rep))}">{la_title}</a>'
                 if la_rep
                 else la_title
             )
@@ -402,12 +411,18 @@ def generate_html_report(
     </details>
   </section>"""
 
-    topbar_nav = '<a class="btn" href="index.html">← All Recent Alerts</a>'
+    topbar_nav = (
+        f'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
+        f'<a class="btn" href="./">← All Recent Alerts</a>'
+        f'<a class="btn" href="{PLANNER_BASE_URL}" target="_blank" rel="noopener">Visibility Planner ↗</a>'
+        f'</div>'
+    )
     if master_event_href:
         topbar_nav = (
             f'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
-            f'<a class="btn" href="{html.escape(master_event_href)}">← Master Event</a>'
-            f'<a class="btn" href="index.html">← All Recent Alerts</a>'
+            f'<a class="btn" href="{html.escape(_report_href(master_event_href))}">← Master Event</a>'
+            f'<a class="btn" href="./">← All Recent Alerts</a>'
+            f'<a class="btn" href="{PLANNER_BASE_URL}" target="_blank" rel="noopener">Visibility Planner ↗</a>'
             f"</div>"
         )
 
@@ -679,9 +694,10 @@ def generate_index_html(
         upd_full = str(ev.get("updated_at", ""))[:19].replace("T", " ")
         upd_short = upd_full[5:16] if len(upd_full) >= 16 else upd_full
 
+        rep_href = _report_href(rep_file)
         rows += (
             f'<tr class="{row_cls}">'
-            f'<td><a class="ev-link" href="{html.escape(rep_file)}">{html.escape(ev["event_id"])}</a>{ev_sub_html}</td>'
+            f'<td><a class="ev-link" href="{html.escape(rep_href)}">{html.escape(ev["event_id"])}</a>{ev_sub_html}</td>'
             f'<td class="mono muted">{date_str}</td>'
             f'<td><span class="cat-tag">{html.escape(ev.get("category", ""))}</span></td>'
             f"<td>{_status_badge(status, compact=True)}</td>"
@@ -726,7 +742,7 @@ def generate_index_html(
                 act_parts: list[str] = []
                 if la_rep:
                     act_parts.append(
-                        f'<a class="icon-btn icon-report" href="{html.escape(la_rep)}" title="Open Alert Report">{_ICON_REPORT}</a>'
+                        f'<a class="icon-btn icon-report" href="{html.escape(_report_href(la_rep))}" title="Open Alert Report">{_ICON_REPORT}</a>'
                     )
                 if la_has_coords:
                     p_label = f"{ev['event_id']} ({la_inst})" if la_inst else str(ev["event_id"])
@@ -752,7 +768,7 @@ def generate_index_html(
                     f"</tr>"
                 )
             panel_links = [
-                f'<a class="sub-act" href="./{html.escape(rep_file)}">Open Alert Page ↗</a>'
+                f'<a class="sub-act" href="./{html.escape(rep_href)}">Open Alert Page ↗</a>'
             ]
             if has_coords:
                 ev_planner_href = html.escape(_planner_url(ev["ra_deg"], ev["dec_deg"], ev["event_id"]))

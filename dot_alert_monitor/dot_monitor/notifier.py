@@ -90,7 +90,7 @@ def format_telegram_html(
 def build_reply_markup(alert: ParsedAlert, cfg: AppConfig) -> dict | None:
     buttons: list[dict[str, str]] = []
     if cfg.public_base_url:
-        report_url = f"{cfg.public_base_url}/{safe_slug(alert.event_id)}.html"
+        report_url = f"{cfg.public_base_url}/{safe_slug(alert.event_id)}"
         buttons.append({"text": "📊 Full DOT/DFOT Report", "url": report_url})
     if alert.url and alert.url.startswith("http"):
         buttons.append({"text": "🔗 GCN Source", "url": alert.url})

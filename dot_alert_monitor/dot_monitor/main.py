@@ -39,6 +39,7 @@ from .parser import (
     to_utc_iso,
 )
 from .plotter import render_visibility_plot
+from .publisher import publish_reports_to_github_pages
 from .report import alert_report_filename, generate_html_report, generate_index_html, safe_slug
 from .storage import StateStore
 from .web_server import serve_reports
@@ -252,12 +253,6 @@ class AlertPipeline:
             error_arcsec=eval_err,
         )
 
-        sent = False
-        if should_notify and notify and not dry_run:
-            sent = send_telegram_alert(
-                self.cfg, canonical_alert, obs, plot_path=plot_path, reason=reason
-            )
-
         # Render individual alert report using this specific alert's coords/error/raw_text
         indiv_filename = alert_report_filename(canonical_id, alert.source_id)
         same_as_master = (
@@ -305,7 +300,7 @@ class AlertPipeline:
                 overall_status=effective_status,
                 report_file=f"{slug}.html",
                 source_id=alert.source_id,
-                was_notified=sent,
+                was_notified=False,
                 summary={
                     t_key: {
                         "status": rep.status,
@@ -353,6 +348,19 @@ class AlertPipeline:
                 self.store.recent_events(limit=100, include_alerts=True),
                 self.cfg.reports_dir,
             )
+            publish_reports_to_github_pages(self.cfg)
+
+        sent = False
+        if should_notify and notify and not dry_run:
+            sent = send_telegram_alert(
+                self.cfg, canonical_alert, obs, plot_path=plot_path, reason=reason
+            )
+            if sent:
+                self.store._conn.execute(
+                    "UPDATE events SET was_notified = 1 WHERE event_id = ?",
+                    (canonical_id,),
+                )
+                self.store._conn.commit()
 
         return {
             "event_id": canonical_id,
@@ -503,10 +511,12 @@ class AlertPipeline:
                 self.store.update_event_visibility(ev["event_id"], obs.overall_status, summary)
             except Exception:
                 logger.debug("Dashboard refresh skipped %s", ev.get("event_id"), exc_info=True)
-        return generate_index_html(
+        out = generate_index_html(
             self.store.recent_events(limit=100, include_alerts=True),
             self.cfg.reports_dir,
         )
+        publish_reports_to_github_pages(self.cfg)
+        return out
 
 
 def _parse_coord_arg(ra_str: str, dec_str: str) -> tuple[float, float]:

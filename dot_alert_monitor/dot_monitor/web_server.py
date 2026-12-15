@@ -503,6 +503,11 @@ class _NoCacheHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(img_bytes)
             return
+        # Serve extensionless /<slug> from <reports_dir>/<slug>.html (matching GitHub Pages)
+        if path_only.startswith("/") and "/" not in path_only[1:] and "." not in path_only[1:] and path_only != "/":
+            candidate = Path(self.directory) / f"{path_only[1:]}.html"
+            if candidate.is_file():
+                self.path = f"{path_only}.html"
         super().do_GET()
 
     def end_headers(self) -> None:

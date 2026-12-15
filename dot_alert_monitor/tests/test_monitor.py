@@ -230,6 +230,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
 
@@ -316,7 +317,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
                 assert markup is not None
                 self.assertEqual(
                     markup["inline_keyboard"][0][0]["url"],
-                    "https://alerts.example.org/GRB261205M.html",
+                    "https://alerts.example.org/GRB261205M",
                 )
                 # Empty PUBLIC_BASE_URL omits report button cleanly
                 cfg.web["public_base_url"] = ""
@@ -432,6 +433,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
             cfg.alerts["notify_statuses"] = []  # avoid live Telegram calls in test
@@ -686,6 +688,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
             cfg.alerts["notify_statuses"] = []
@@ -810,10 +813,12 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
             # Keep notify_statuses active to verify Telegram stays muted >25' and fires <=25'
             cfg.alerts["notify_statuses"] = ["OBSERVABLE_NOW", "OBSERVABLE_TONIGHT"]
+            cfg.filters["max_alert_age_hours"] = None
 
             # Config must subscribe to Fermi-GBM Final Position
             self.assertIn("gcn.classic.text.FERMI_GBM_FIN_POS", cfg.gcn.get("topics", []))
@@ -926,6 +931,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
             cfg.alerts["notify_statuses"] = ["OBSERVABLE_NOW", "OBSERVABLE_TONIGHT"]
@@ -1018,6 +1024,7 @@ class TestAntiSpamAndPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg = load_config()
+            cfg.publisher = {}
             cfg.storage["db_path"] = str(tmp_path / "state.db")
             cfg.web["reports_dir"] = str(tmp_path / "reports")
             store = StateStore(cfg.db_path)

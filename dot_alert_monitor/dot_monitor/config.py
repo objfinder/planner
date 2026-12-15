@@ -68,6 +68,7 @@ class AppConfig:
     web: dict[str, Any]
     storage: dict[str, Any]
     telegram: dict[str, Any] = field(default_factory=dict)
+    publisher: dict[str, Any] = field(default_factory=dict)
 
     @property
     def enabled_categories(self) -> set[str]:
@@ -126,6 +127,9 @@ class AppConfig:
 
     @property
     def public_base_url(self) -> str:
+        gh_pub = self.publisher.get("github_pages") if isinstance(self.publisher, dict) else None
+        if isinstance(gh_pub, dict) and gh_pub.get("enabled") and gh_pub.get("public_base_url"):
+            return str(gh_pub["public_base_url"]).strip().rstrip("/")
         url = (
             os.environ.get("PUBLIC_BASE_URL")
             or os.environ.get("DOT_PUBLIC_BASE_URL")
@@ -210,4 +214,5 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         web=raw.get("web", {}),
         storage=raw.get("storage", {}),
         telegram=raw.get("telegram", {}),
+        publisher=raw.get("publisher", {}),
     )

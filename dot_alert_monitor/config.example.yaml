@@ -122,8 +122,16 @@ web:
   host: "127.0.0.1"
   port: 8765
   reports_dir: "reports"
-  # Prefer setting PUBLIC_BASE_URL in .env; leave empty to omit web links in Telegram
+  # Prefer setting PUBLIC_BASE_URL in .env or publisher.github_pages.public_base_url below
   public_base_url: ""
+
+publisher:
+  github_pages:
+    enabled: false
+    repo_dir: "<PUBLISH_REPO_DIR>"
+    branch: "main"
+    max_reports: 100
+    public_base_url: ""
 
 storage:
   db_path: "state.db"
