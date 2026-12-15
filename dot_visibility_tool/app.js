@@ -127,11 +127,11 @@ const state = {
   },
 
   catalogs: {
-    gaia: { active: true, instance: null, name: "Gaia DR3", color: "#00d2ff", shape: "circle", size: 8, table: "I/355/gaiadr3", limit: 350 },
-    simbad: { active: true, instance: null, name: "SIMBAD", color: "#10b981", shape: "square", size: 10, limit: 150 },
+    gaia: { active: false, instance: null, name: "Gaia DR3", color: "#00d2ff", shape: "circle", size: 8, table: "I/355/gaiadr3", limit: 350 },
+    simbad: { active: false, instance: null, name: "SIMBAD", color: "#10b981", shape: "square", size: 10, limit: 150 },
     twoMass: { active: false, instance: null, name: "2MASS (NIR)", color: "#f59e0b", shape: "rhomb", size: 8, table: "II/246/out", limit: 200 },
     panstarrs: { active: false, instance: null, name: "Pan-STARRS", color: "#ec4899", shape: "cross", size: 8, table: "II/349/ps1", limit: 200 },
-    batch: { active: true, instance: null, name: "Batch Targets", color: "#eab308", shape: "diamond", size: 12 }
+    batch: { active: false, instance: null, name: "Batch Targets", color: "#eab308", shape: "diamond", size: 12 }
   },
 
   // Batch

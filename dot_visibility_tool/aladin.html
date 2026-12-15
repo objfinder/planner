@@ -134,7 +134,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
-      overflow: hidden;
+      overflow: visible;
     }
     .cat-head {
       display: flex;
@@ -195,8 +195,62 @@
     .cat-toggle input { accent-color: var(--brass); cursor: pointer; }
 
     .cat-custom-row {
+      position: relative;
       display: flex;
       gap: 6px;
+      margin-top: 2px;
+    }
+    .vizier-ac-list {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      z-index: 65;
+      max-height: 220px;
+      overflow-y: auto;
+      background: #0F1115;
+      border: 1px solid var(--border-hi);
+      border-radius: 6px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.8);
+      padding: 4px;
+      display: none;
+    }
+    .vizier-ac-list.is-open { display: block; }
+    .vizier-ac-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 5px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    .vizier-ac-item:hover,
+    .vizier-ac-item.is-active {
+      background: rgba(154, 126, 59, 0.22);
+    }
+    .vizier-ac-id {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--parchment);
+      line-height: 1.2;
+    }
+    .vizier-ac-desc {
+      font-family: var(--font-sans);
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.25;
+    }
+    .vizier-ac-meta {
+      padding: 4px 7px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
       margin-top: 2px;
     }
     .cat-input {
@@ -469,9 +523,10 @@
         <span class="cat-count" id="cntSimbad"></span>
       </label>
 
-      <div class="cat-custom-row">
-        <input type="text" class="cat-input" id="customVizierInput" placeholder="VizieR ID (e.g. II/349/ps1)">
+      <div class="cat-custom-row" id="vizierAcWrap">
+        <input type="text" class="cat-input" id="customVizierInput" placeholder="VizieR ID (e.g. II/349/ps1)" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="vizierAcList">
         <button type="button" class="cat-btn" id="btnAddCustom">Add</button>
+        <div class="vizier-ac-list" id="vizierAcList" role="listbox"></div>
       </div>
 
       <div class="cat-status" id="catStatus">Click any star marker for magnitudes.</div>
@@ -596,9 +651,15 @@
 
       const catPanel = document.getElementById("catPanel");
       const btnCatCollapse = document.getElementById("btnCatCollapse");
+      const startCollapsed = qs.get("panel") === "collapsed" || qs.get("minimized") === "1";
+      if (startCollapsed) {
+        catPanel.classList.add("is-collapsed");
+        btnCatCollapse.textContent = "+";
+      }
       document.getElementById("catHead").addEventListener("click", () => {
         const col = catPanel.classList.toggle("is-collapsed");
         btnCatCollapse.textContent = col ? "+" : "–";
+        if (col && typeof closeVizierAc === "function") closeVizierAc();
       });
 
       let aladin = null;
@@ -833,6 +894,20 @@
         window.__aladinLayers = layers;
         drawFovOverlay();
         updateCompassOrientation(0);
+        // Only auto-enable catalogs if explicitly requested via ?catalogs=2mass,gaia,simbad
+        const reqCats = (qs.get("catalogs") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+        if (reqCats.includes("2mass") || reqCats.includes("twomass")) {
+          document.getElementById("chk2mass").checked = true;
+          loadVizierLayer("twoMass", "II/246/out", "2MASS", "#e05252", "cnt2mass");
+        }
+        if (reqCats.includes("gaia")) {
+          document.getElementById("chkGaia").checked = true;
+          loadVizierLayer("gaia", "I/355/gaiadr3", "Gaia DR3", "#D2CF9A", "cntGaia");
+        }
+        if (reqCats.includes("simbad")) {
+          document.getElementById("chkSimbad").checked = true;
+          loadSimbadLayer();
+        }
       });
 
       document.getElementById("mapRotSlider").addEventListener("input", (e) => applyMapRotation(e.target.value));
@@ -915,10 +990,105 @@
         else removeLayerKey("simbad", "cntSimbad");
       });
 
-      document.getElementById("btnAddCustom").addEventListener("click", () => {
-        const inp = document.getElementById("customVizierInput");
-        const catId = inp.value.trim();
+      const customInp = document.getElementById("customVizierInput");
+      const acList = document.getElementById("vizierAcList");
+      const acWrap = document.getElementById("vizierAcWrap");
+      let acItems = [];
+      let acActiveIdx = -1;
+      let acDebounce = null;
+      let acAbortCtrl = null;
+
+      function closeVizierAc() {
+        acList.classList.remove("is-open");
+        customInp.setAttribute("aria-expanded", "false");
+        acActiveIdx = -1;
+      }
+
+      function renderVizierAc(items, searching = false) {
+        acItems = items;
+        if (!items.length && !searching) {
+          closeVizierAc();
+          return;
+        }
+        acList.innerHTML = "";
+        items.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "vizier-ac-item" + (idx === acActiveIdx ? " is-active" : "");
+          row.setAttribute("role", "option");
+          row.dataset.idx = String(idx);
+          const idEl = document.createElement("div");
+          idEl.className = "vizier-ac-id";
+          idEl.textContent = item.id;
+          const descEl = document.createElement("div");
+          descEl.className = "vizier-ac-desc";
+          descEl.textContent = item.desc || "";
+          row.appendChild(idEl);
+          if (item.desc) row.appendChild(descEl);
+          row.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            customInp.value = item.id;
+            closeVizierAc();
+            addCustomVizierCatalog(item.id);
+          });
+          acList.appendChild(row);
+        });
+        if (searching) {
+          const meta = document.createElement("div");
+          meta.className = "vizier-ac-meta";
+          meta.textContent = "Searching VizieR…";
+          acList.appendChild(meta);
+        }
+        acList.classList.add("is-open");
+        customInp.setAttribute("aria-expanded", "true");
+      }
+
+      function highlightAcItem(nextIdx) {
+        if (!acItems.length) return;
+        acActiveIdx = ((nextIdx % acItems.length) + acItems.length) % acItems.length;
+        acList.querySelectorAll(".vizier-ac-item").forEach((el, i) => {
+          el.classList.toggle("is-active", i === acActiveIdx);
+          if (i === acActiveIdx) el.scrollIntoView({ block: "nearest" });
+        });
+      }
+
+      function triggerVizierAcSearch() {
+        const q = customInp.value.trim();
+        const presets = window.DOTCatalogs ? DOTCatalogs.filterVizierPresets(q) : [];
+        acActiveIdx = -1;
+        if (acDebounce) clearTimeout(acDebounce);
+        if (acAbortCtrl) { try { acAbortCtrl.abort(); } catch (_) {} acAbortCtrl = null; }
+
+        if (q.length < 2 || !window.DOTCatalogs) {
+          renderVizierAc(presets, false);
+          return;
+        }
+        renderVizierAc(presets, true);
+        acDebounce = setTimeout(async () => {
+          const ctrl = new AbortController();
+          acAbortCtrl = ctrl;
+          try {
+            const live = await DOTCatalogs.searchVizierMetadata(q, { signal: ctrl.signal });
+            if (ctrl.signal.aborted) return;
+            const seen = new Set(presets.map((p) => p.id.toLowerCase()));
+            const merged = [...presets];
+            for (const item of live) {
+              const key = item.id.toLowerCase();
+              if (!seen.has(key)) {
+                seen.add(key);
+                merged.push(item);
+              }
+            }
+            renderVizierAc(merged, false);
+          } catch (_) {
+            if (!ctrl.signal.aborted) renderVizierAc(presets, false);
+          }
+        }, 280);
+      }
+
+      function addCustomVizierCatalog(rawId) {
+        const catId = String(rawId != null ? rawId : customInp.value).trim();
         if (!catId || !aladin) return;
+        closeVizierAc();
         const { targetStr, radiusDeg } = getCurrentQueryCone();
         const url = `https://vizier.cfa.harvard.edu/viz-bin/votable?-source=${encodeURIComponent(catId)}&-c=${encodeURIComponent(targetStr)}&-c.rd=${radiusDeg.toFixed(5)}&-out.max=300`;
         statusEl.textContent = `Querying ${catId}…`;
@@ -935,8 +1105,40 @@
           aladin.addCatalog(cat);
           layers.custom.push({ catId, instance: cat });
         }
-        inp.value = "";
+        customInp.value = "";
+      }
+
+      customInp.addEventListener("focus", triggerVizierAcSearch);
+      customInp.addEventListener("input", triggerVizierAcSearch);
+      customInp.addEventListener("keydown", (e) => {
+        const isOpen = acList.classList.contains("is-open");
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (!isOpen) triggerVizierAcSearch();
+          else highlightAcItem(acActiveIdx + 1);
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (isOpen) highlightAcItem(acActiveIdx <= 0 ? acItems.length - 1 : acActiveIdx - 1);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (isOpen && acActiveIdx >= 0 && acItems[acActiveIdx]) {
+            customInp.value = acItems[acActiveIdx].id;
+            addCustomVizierCatalog(acItems[acActiveIdx].id);
+          } else {
+            addCustomVizierCatalog(customInp.value);
+          }
+        } else if (e.key === "Escape") {
+          if (isOpen) {
+            e.preventDefault();
+            closeVizierAc();
+          }
+        }
       });
+      document.addEventListener("mousedown", (e) => {
+        if (acWrap && !acWrap.contains(e.target)) closeVizierAc();
+      });
+
+      document.getElementById("btnAddCustom").addEventListener("click", () => addCustomVizierCatalog(customInp.value));
 
       document.getElementById("btnRefreshView").addEventListener("click", () => {
         if (document.getElementById("chk2mass").checked) loadVizierLayer("twoMass", "II/246/out", "2MASS", "#e05252", "cnt2mass");
