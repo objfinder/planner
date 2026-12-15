@@ -640,7 +640,7 @@ function setupEventListeners() {
       state.catalogs[key].active = !state.catalogs[key].active;
       el.classList.toggle("active", state.catalogs[key].active);
       updateOverlayCount();
-      reloadCatalogs();
+      reloadCatalogs(key);
     });
   };
   setupChip("chipGaia", "gaia");
@@ -2129,23 +2129,12 @@ function toggleCollapseFov() {
 /**
  * Astronomical Catalogue Overlays (Gaia DR3, SIMBAD, 2MASS, Pan-STARRS, Batch)
  */
-let _catalogAbortCtrl = null;
-let _catalogReqId = 0;
-
-function reloadCatalogs() {
+function reloadCatalogs(onlyKey = null) {
   if (!state.aladinInstance || typeof A === "undefined" || !window.DOTCatalogs) {
     updateCatalogHud();
     drawFallbackFov();
     return;
   }
-
-  // Cancel any in-flight catalog requests from previous targets or rapid FoV/Mag changes
-  if (_catalogAbortCtrl) {
-    try { _catalogAbortCtrl.abort(); } catch (_) {}
-  }
-  _catalogAbortCtrl = new AbortController();
-  const signal = _catalogAbortCtrl.signal;
-  const reqId = ++_catalogReqId;
 
   const inst = state.instruments[state.selectedInstrument];
   const radiusDeg = Math.max(0.12, (inst.fovW / 60.0) * 1.3);
@@ -2161,19 +2150,23 @@ function reloadCatalogs() {
     }
   };
 
-  const loadRemoteCatalog = async (stateKey, fetchFn, { name, color, sourceSize }) => {
+  const loadRemoteCatalog = async (stateKey, catKey, fetchFn, { name, color, sourceSize }) => {
     const catObj = state.catalogs[stateKey];
     removeLayer(catObj);
     if (!catObj.active) {
+      DOTCatalogs.abortCatalog(catKey);
       catObj.status = "";
       updateCatalogHud();
       return;
     }
+    const { signal, reqId } = DOTCatalogs.beginCatalogRequest(catKey);
     catObj.status = "Loading…";
     updateCatalogHud();
     try {
-      const sources = await fetchFn();
-      if (signal.aborted || reqId !== _catalogReqId) return;
+      const res = await fetchFn(signal);
+      if (signal.aborted || !DOTCatalogs.isCurrentRequest(catKey, reqId)) return;
+      const sources = Array.isArray(res) ? res : (res.sources || []);
+      const mirrorTag = res && res.mirror ? ` (${res.mirror})` : "";
       removeLayer(catObj);
       const layer = DOTCatalogs.createSafeCatalogLayer(A, {
         name,
@@ -2184,54 +2177,67 @@ function reloadCatalogs() {
       });
       state.aladinInstance.addCatalog(layer);
       catObj.instance = layer;
-      catObj.status = sources.length > 0 ? `${sources.length}` : "0 in Mag cut";
+      catObj.status = sources.length > 0 ? `${sources.length}${mirrorTag}` : `0 in Mag cut${mirrorTag}`;
     } catch (err) {
-      if (signal.aborted || reqId !== _catalogReqId || (err && err.name === "AbortError")) return;
+      if (signal.aborted || !DOTCatalogs.isCurrentRequest(catKey, reqId) || (err && err.name === "AbortError")) return;
       console.warn(`${name} catalog fetch failed:`, err);
       catObj.status = "Offline · Retry";
     }
     updateCatalogHud();
   };
 
-  // Fire active remote catalogs concurrently with clean AbortController + reqId guards
-  loadRemoteCatalog(
-    "gaia",
-    () => DOTCatalogs.fetchVizierSources("gaia", raDeg, decDeg, radiusDeg, magLimit, { signal }),
-    { name: "Gaia DR3", color: "#00d2ff", sourceSize: 8 }
-  );
-  loadRemoteCatalog(
-    "simbad",
-    () => DOTCatalogs.fetchSimbadSources(raDeg, decDeg, radiusDeg, { signal }),
-    { name: "SIMBAD", color: "#10b981", sourceSize: 10 }
-  );
-  loadRemoteCatalog(
-    "twoMass",
-    () => DOTCatalogs.fetchVizierSources("twoMass", raDeg, decDeg, radiusDeg, magLimit, { signal }),
-    { name: "2MASS", color: "#e05252", sourceSize: 8 }
-  );
-  loadRemoteCatalog(
-    "panstarrs",
-    () => DOTCatalogs.fetchVizierSources("ps1", raDeg, decDeg, radiusDeg, magLimit, { signal }),
-    { name: "Pan-STARRS", color: "#ec4899", sourceSize: 8 }
-  );
+  if (!onlyKey || onlyKey === "gaia") {
+    loadRemoteCatalog(
+      "gaia",
+      "gaia",
+      (signal) => DOTCatalogs.fetchVizierSources("gaia", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+      { name: "Gaia DR3", color: "#00d2ff", sourceSize: 8 }
+    );
+  }
+  if (!onlyKey || onlyKey === "simbad") {
+    loadRemoteCatalog(
+      "simbad",
+      "simbad",
+      (signal) => DOTCatalogs.fetchSimbadSources(raDeg, decDeg, radiusDeg, { signal }),
+      { name: "SIMBAD", color: "#10b981", sourceSize: 10 }
+    );
+  }
+  if (!onlyKey || onlyKey === "twoMass") {
+    loadRemoteCatalog(
+      "twoMass",
+      "twoMass",
+      (signal) => DOTCatalogs.fetchVizierSources("twoMass", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+      { name: "2MASS", color: "#e05252", sourceSize: 8 }
+    );
+  }
+  if (!onlyKey || onlyKey === "panstarrs") {
+    loadRemoteCatalog(
+      "panstarrs",
+      "ps1",
+      (signal) => DOTCatalogs.fetchVizierSources("ps1", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+      { name: "Pan-STARRS", color: "#ec4899", sourceSize: 8 }
+    );
+  }
 
   // 5. Batch Targets Catalog Overlay
-  if (state.catalogs.batch.active && state.batchTargets.length > 0) {
-    removeLayer(state.catalogs.batch);
-    try {
-      const batchCat = A.catalog({ name: "Batch Targets", color: "#eab308", sourceSize: 12, shape: "cross" });
-      state.batchTargets.forEach(t => {
-        batchCat.addSources([A.source(t.ra, t.dec, { name: t.name, transit: t.transit ? t.transit.alt.toFixed(1) + "°" : "" })]);
-      });
-      state.aladinInstance.addCatalog(batchCat);
-      state.catalogs.batch.instance = batchCat;
-      state.catalogs.batch.status = `${state.batchTargets.length}`;
-    } catch (e) {
-      console.warn("Batch catalog error:", e);
+  if (!onlyKey || onlyKey === "batch") {
+    if (state.catalogs.batch.active && state.batchTargets.length > 0) {
+      removeLayer(state.catalogs.batch);
+      try {
+        const batchCat = A.catalog({ name: "Batch Targets", color: "#eab308", sourceSize: 12, shape: "cross" });
+        state.batchTargets.forEach(t => {
+          batchCat.addSources([A.source(t.ra, t.dec, { name: t.name, transit: t.transit ? t.transit.alt.toFixed(1) + "°" : "" })]);
+        });
+        state.aladinInstance.addCatalog(batchCat);
+        state.catalogs.batch.instance = batchCat;
+        state.catalogs.batch.status = `${state.batchTargets.length}`;
+      } catch (e) {
+        console.warn("Batch catalog error:", e);
+      }
+    } else {
+      removeLayer(state.catalogs.batch);
+      state.catalogs.batch.status = "";
     }
-  } else {
-    removeLayer(state.catalogs.batch);
-    state.catalogs.batch.status = "";
   }
 
   updateCatalogHud();

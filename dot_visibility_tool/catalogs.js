@@ -1,13 +1,23 @@
 /**
  * catalogs.js - Resilient CORS-enabled SIMBAD TAP & VizieR catalog fetchers + null-safe Aladin v3 layer builder.
+ * Per-catalog AbortController & requestId isolation + verified HTTPS/CORS mirror chains.
  * Shared by index.html (app.js) and aladin.html.
  */
 (function (global) {
   "use strict";
 
-  const SIMBAD_TAP_URL = "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync";
-  const VIZIER_TSV_URL = "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv";
-  const VIZIER_TAP_URL = "https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync";
+  // Verified HTTPS + Access-Control-Allow-Origin: * mirrors only
+  const SIMBAD_MIRRORS = [
+    { id: "CfA", url: "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync" },
+  ];
+
+  const VIZIER_MIRRORS = [
+    { id: "CfA", type: "tsv", url: "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv" },
+  ];
+
+  const _preferredMirror = new Map(); // group -> mirror.id
+  const _controllers = new Map();     // catKey -> AbortController
+  const _reqIds = new Map();          // catKey -> number
 
   const CATALOG_SPECS = {
     gaia: {
@@ -56,6 +66,45 @@
     },
   };
 
+  function beginCatalogRequest(catKey) {
+    const prev = _controllers.get(catKey);
+    if (prev) {
+      try { prev.abort(); } catch (_) {}
+    }
+    const ctrl = new AbortController();
+    _controllers.set(catKey, ctrl);
+    const reqId = (_reqIds.get(catKey) || 0) + 1;
+    _reqIds.set(catKey, reqId);
+    return { signal: ctrl.signal, reqId };
+  }
+
+  function isCurrentRequest(catKey, reqId) {
+    return _reqIds.get(catKey) === reqId;
+  }
+
+  function abortCatalog(catKey) {
+    const prev = _controllers.get(catKey);
+    if (prev) {
+      try { prev.abort(); } catch (_) {}
+      _controllers.delete(catKey);
+    }
+    _reqIds.set(catKey, (_reqIds.get(catKey) || 0) + 1);
+  }
+
+  function abortAllCatalogs() {
+    for (const [k, ctrl] of _controllers.entries()) {
+      try { ctrl.abort(); } catch (_) {}
+      _reqIds.set(k, (_reqIds.get(k) || 0) + 1);
+    }
+    _controllers.clear();
+  }
+
+  function orderedMirrors(group, list) {
+    const pref = _preferredMirror.get(group);
+    if (!pref || list.length <= 1) return list;
+    return [...list].sort((a, b) => (a.id === pref ? -1 : b.id === pref ? 1 : 0));
+  }
+
   function toFiniteNum(v) {
     if (v === null || v === undefined || v === "") return null;
     const n = Number(v);
@@ -70,7 +119,7 @@
     return { mag: null, band: "" };
   }
 
-  async function fetchWithRetry(url, { signal, timeoutMs = 12000, retries = 1 } = {}) {
+  async function fetchWithRetry(url, { signal, timeoutMs = 15000, retries = 1 } = {}) {
     let lastErr = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -104,37 +153,49 @@
       `b.main_id,b.ra,b.dec,b.otype,b.nbref,f.V,f.G,f.R,f.B ` +
       `FROM basic AS b LEFT JOIN allfluxes AS f ON b.oid=f.oidref ` +
       `WHERE 1=CONTAINS(POINT('ICRS',b.ra,b.dec),CIRCLE('ICRS',${Number(ra).toFixed(6)},${Number(dec).toFixed(6)},${Number(radiusDeg).toFixed(5)}))`;
-    const url = `${SIMBAD_TAP_URL}?request=doQuery&lang=adql&format=json&query=${encodeURIComponent(adql)}`;
-    const resp = await fetchWithRetry(url, { signal, timeoutMs: 12000, retries: 1 });
-    const json = await resp.json();
-    const rows = Array.isArray(json.data) ? json.data : [];
-    rows.sort((a, b) => (Number(b[4]) || 0) - (Number(a[4]) || 0));
 
-    const sources = [];
-    for (const r of rows) {
-      const sRa = toFiniteNum(r[1]);
-      const sDec = toFiniteNum(r[2]);
-      if (sRa === null || sDec === null) continue;
-      const data = {
-        main_id: r[0] != null ? String(r[0]).trim() : "",
-        otype: r[3] != null ? String(r[3]).trim() : "",
-        nbref: toFiniteNum(r[4]),
-        V: toFiniteNum(r[5]),
-        G: toFiniteNum(r[6]),
-        R: toFiniteNum(r[7]),
-        B: toFiniteNum(r[8]),
-      };
-      const picked = pickMagnitude(data, CATALOG_SPECS.simbad.magCols);
-      data._mag = picked.mag;
-      data._band = picked.band;
-      sources.push({ ra: sRa, dec: sDec, data });
+    let lastErr = null;
+    for (const mirror of orderedMirrors("simbad", SIMBAD_MIRRORS)) {
+      if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+      try {
+        const url = `${mirror.url}?request=doQuery&lang=adql&format=json&query=${encodeURIComponent(adql)}`;
+        const resp = await fetchWithRetry(url, { signal, timeoutMs: 15000, retries: 1 });
+        const json = await resp.json();
+        const rows = Array.isArray(json.data) ? json.data : [];
+        rows.sort((a, b) => (Number(b[4]) || 0) - (Number(a[4]) || 0));
+
+        const sources = [];
+        for (const r of rows) {
+          const sRa = toFiniteNum(r[1]);
+          const sDec = toFiniteNum(r[2]);
+          if (sRa === null || sDec === null) continue;
+          const data = {
+            main_id: r[0] != null ? String(r[0]).trim() : "",
+            otype: r[3] != null ? String(r[3]).trim() : "",
+            nbref: toFiniteNum(r[4]),
+            V: toFiniteNum(r[5]),
+            G: toFiniteNum(r[6]),
+            R: toFiniteNum(r[7]),
+            B: toFiniteNum(r[8]),
+          };
+          const picked = pickMagnitude(data, CATALOG_SPECS.simbad.magCols);
+          data._mag = picked.mag;
+          data._band = picked.band;
+          sources.push({ ra: sRa, dec: sDec, data });
+        }
+        _preferredMirror.set("simbad", mirror.id);
+        return { sources, mirror: mirror.id };
+      } catch (err) {
+        if (signal && signal.aborted) throw err;
+        lastErr = err;
+      }
     }
-    return sources;
+    throw lastErr || new Error("All SIMBAD mirrors failed");
   }
 
   function parseVizierTsv(tsvText, spec) {
     if (!tsvText || tsvText.includes("Can't connect to ReferenceDirectory")) {
-      return null; // signal backend error so TAP fallback can run
+      return null;
     }
     const lines = tsvText.split(/\r?\n/);
     let headers = null;
@@ -147,7 +208,6 @@
         continue;
       }
       if (/^[-\s\t]+$/.test(raw)) continue;
-      // Skip units row (e.g. "deg\tdeg\tmag...")
       if (sources.length === 0 && /^(?:deg|mag|arcsec|mas|--|\s|\t|")+$/.test(line)) continue;
       const cols = raw.split("\t");
       if (cols.length < 3) continue;
@@ -179,53 +239,34 @@
     const outCols = [spec.idCol, spec.raCol, spec.decCol, ...spec.magCols].join(",");
     const cStr = `${Number(ra).toFixed(6)} ${Number(dec).toFixed(6)}`;
 
-    // 1. Primary: VizieR CfA ASU-TSV (server-side mag filter + ascending brightness sort)
-    try {
-      const params = new URLSearchParams({
-        "-source": spec.vizierTable,
-        "-c": cStr,
-        "-c.rd": Number(radiusDeg).toFixed(5),
-        "-out": outCols,
-        "-sort": primaryMag,
-        "-out.max": String(spec.maxRows),
-      });
-      if (hasMag) params.set(primaryMag, `<=${Number(magLimit).toFixed(2)}`);
-      const tsvUrl = `${VIZIER_TSV_URL}?${params.toString()}`;
-      const resp = await fetchWithRetry(tsvUrl, { signal, timeoutMs: 10000, retries: 1 });
-      const text = await resp.text();
-      const parsed = parseVizierTsv(text, spec);
-      if (parsed !== null) return parsed;
-    } catch (err) {
-      if (signal && signal.aborted) throw err;
+    let lastErr = null;
+    for (const mirror of orderedMirrors("vizier", VIZIER_MIRRORS)) {
+      if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+      try {
+        const params = new URLSearchParams({
+          "-source": spec.vizierTable,
+          "-c": cStr,
+          "-c.rd": Number(radiusDeg).toFixed(5),
+          "-out": outCols,
+          "-sort": primaryMag,
+          "-out.max": String(spec.maxRows),
+        });
+        if (hasMag) params.set(primaryMag, `<=${Number(magLimit).toFixed(2)}`);
+        const tsvUrl = `${mirror.url}?${params.toString()}`;
+        const resp = await fetchWithRetry(tsvUrl, { signal, timeoutMs: 15000, retries: 1 });
+        const text = await resp.text();
+        const parsed = parseVizierTsv(text, spec);
+        if (parsed !== null) {
+          _preferredMirror.set("vizier", mirror.id);
+          return { sources: parsed, mirror: mirror.id };
+        }
+        lastErr = new Error(`${mirror.id} backend unavailable`);
+      } catch (err) {
+        if (signal && signal.aborted) throw err;
+        lastErr = err;
+      }
     }
-
-    // 2. Fallback: CDS TAPVizieR JSON (server-side mag filter + ascending brightness sort)
-    const magClause = hasMag ? ` AND ${primaryMag}<=${Number(magLimit).toFixed(2)}` : "";
-    const adql =
-      `SELECT TOP ${spec.maxRows} "${spec.idCol}",${spec.raCol},${spec.decCol},${spec.magCols.join(",")} ` +
-      `FROM "${spec.vizierTable}" ` +
-      `WHERE 1=CONTAINS(POINT('ICRS',${spec.raCol},${spec.decCol}),CIRCLE('ICRS',${Number(ra).toFixed(6)},${Number(dec).toFixed(6)},${Number(radiusDeg).toFixed(5)}))` +
-      `${magClause} ORDER BY ${primaryMag} ASC`;
-    const tapUrl = `${VIZIER_TAP_URL}?request=doQuery&lang=adql&format=json&query=${encodeURIComponent(adql)}`;
-    const resp = await fetchWithRetry(tapUrl, { signal, timeoutMs: 12000, retries: 1 });
-    const json = await resp.json();
-    const rows = Array.isArray(json.data) ? json.data : [];
-    const sources = [];
-    for (const r of rows) {
-      const sRa = toFiniteNum(r[1]);
-      const sDec = toFiniteNum(r[2]);
-      if (sRa === null || sDec === null) continue;
-      const data = { id: r[0] != null ? String(r[0]) : "" };
-      data[spec.idCol] = data.id;
-      spec.magCols.forEach((mc, idx) => {
-        data[mc] = toFiniteNum(r[3 + idx]);
-      });
-      const picked = pickMagnitude(data, spec.magCols);
-      data._mag = picked.mag;
-      data._band = picked.band;
-      sources.push({ ra: sRa, dec: sDec, data });
-    }
-    return sources;
+    throw lastErr || new Error("All VizieR mirrors failed");
   }
 
   function createSafeCatalogLayer(A, { name, color, sourceSize = 8, sources = [], showMagLabel = false }) {
@@ -234,7 +275,7 @@
       color,
       sourceSize,
       onClick: "showTable",
-      shape: (source, canvasCtx, viewParams) => {
+      shape: (source, canvasCtx) => {
         try {
           const x = source.x;
           const y = source.y;
@@ -252,9 +293,7 @@
             canvasCtx.fillText(source.data._mag.toFixed(1), x + r + 3, y + 3);
           }
           canvasCtx.restore();
-        } catch (_) {
-          // Never abort rendering remaining sources on malformed data
-        }
+        } catch (_) {}
       },
     });
 
@@ -271,6 +310,10 @@
 
   global.DOTCatalogs = {
     CATALOG_SPECS,
+    beginCatalogRequest,
+    isCurrentRequest,
+    abortCatalog,
+    abortAllCatalogs,
     fetchSimbadSources,
     fetchVizierSources,
     createSafeCatalogLayer,

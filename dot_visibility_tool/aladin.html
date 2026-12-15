@@ -674,15 +674,9 @@
         };
       }
 
-      const catAborts = {};
-      const catReqIds = {};
-
       async function loadVizierLayer(key, catId, label, color, countElId) {
         if (!aladin || !window.DOTCatalogs) return;
-        if (catAborts[key]) { try { catAborts[key].abort(); } catch (_) {} }
-        const ctrl = new AbortController();
-        catAborts[key] = ctrl;
-        const reqId = (catReqIds[key] = (catReqIds[key] || 0) + 1);
+        const { signal, reqId } = DOTCatalogs.beginCatalogRequest(key);
         if (layers[key]) {
           try { aladin.removeLayer(layers[key]); } catch (e) {}
           layers[key] = null;
@@ -692,8 +686,10 @@
         if (countElId) document.getElementById(countElId).textContent = "…";
         statusEl.textContent = `Querying ${label}…`;
         try {
-          const sources = await DOTCatalogs.fetchVizierSources(catKey, cRa, cDec, radiusDeg, 20, { signal: ctrl.signal });
-          if (ctrl.signal.aborted || reqId !== catReqIds[key]) return;
+          const res = await DOTCatalogs.fetchVizierSources(catKey, cRa, cDec, radiusDeg, 20, { signal });
+          if (signal.aborted || !DOTCatalogs.isCurrentRequest(key, reqId)) return;
+          const sources = Array.isArray(res) ? res : (res.sources || []);
+          const mTag = res && res.mirror ? ` (${res.mirror})` : "";
           const cat = DOTCatalogs.createSafeCatalogLayer(A, {
             name: label,
             color,
@@ -704,9 +700,9 @@
           aladin.addCatalog(cat);
           layers[key] = cat;
           if (countElId) document.getElementById(countElId).textContent = `${sources.length}`;
-          statusEl.textContent = `${label}: ${sources.length} sources loaded`;
+          statusEl.textContent = `${label}: ${sources.length}${mTag}`;
         } catch (err) {
-          if (ctrl.signal.aborted || reqId !== catReqIds[key]) return;
+          if (signal.aborted || !DOTCatalogs.isCurrentRequest(key, reqId)) return;
           console.warn(`${label} load failed:`, err);
           if (countElId) document.getElementById(countElId).textContent = "err";
           statusEl.textContent = `${label}: offline`;
@@ -715,10 +711,7 @@
 
       async function loadSimbadLayer() {
         if (!aladin || !window.DOTCatalogs) return;
-        if (catAborts.simbad) { try { catAborts.simbad.abort(); } catch (_) {} }
-        const ctrl = new AbortController();
-        catAborts.simbad = ctrl;
-        const reqId = (catReqIds.simbad = (catReqIds.simbad || 0) + 1);
+        const { signal, reqId } = DOTCatalogs.beginCatalogRequest("simbad");
         if (layers.simbad) {
           try { aladin.removeLayer(layers.simbad); } catch (e) {}
           layers.simbad = null;
@@ -727,8 +720,10 @@
         document.getElementById("cntSimbad").textContent = "…";
         statusEl.textContent = "Querying SIMBAD…";
         try {
-          const sources = await DOTCatalogs.fetchSimbadSources(cRa, cDec, radiusDeg, { signal: ctrl.signal });
-          if (ctrl.signal.aborted || reqId !== catReqIds.simbad) return;
+          const res = await DOTCatalogs.fetchSimbadSources(cRa, cDec, radiusDeg, { signal });
+          if (signal.aborted || !DOTCatalogs.isCurrentRequest("simbad", reqId)) return;
+          const sources = Array.isArray(res) ? res : (res.sources || []);
+          const mTag = res && res.mirror ? ` (${res.mirror})` : "";
           const cat = DOTCatalogs.createSafeCatalogLayer(A, {
             name: "SIMBAD",
             color: "#6EA873",
@@ -739,9 +734,9 @@
           aladin.addCatalog(cat);
           layers.simbad = cat;
           document.getElementById("cntSimbad").textContent = `${sources.length}`;
-          statusEl.textContent = `SIMBAD: ${sources.length} objects loaded`;
+          statusEl.textContent = `SIMBAD: ${sources.length}${mTag}`;
         } catch (err) {
-          if (ctrl.signal.aborted || reqId !== catReqIds.simbad) return;
+          if (signal.aborted || !DOTCatalogs.isCurrentRequest("simbad", reqId)) return;
           console.warn("SIMBAD load failed:", err);
           document.getElementById("cntSimbad").textContent = "err";
           statusEl.textContent = "SIMBAD: offline";
