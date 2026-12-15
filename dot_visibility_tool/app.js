@@ -2142,17 +2142,17 @@ function reloadCatalogs() {
   const magEl = document.getElementById("catalogMagLimit");
   const magLimit = (magEl && parseFloat(magEl.value)) || 18;
 
-  // 1. Gaia DR3 Catalog Overlay
+  // 1. Gaia DR3 Catalog Overlay (CORS-enabled VizieR CfA mirror)
   if (state.catalogs.gaia.active) {
     if (state.catalogs.gaia.instance) {
       try { state.aladinInstance.removeLayer(state.catalogs.gaia.instance); } catch (e) {}
     }
     try {
-      const cat = A.catalogFromVizieR("I/355/gaiadr3", targetPos, radiusDeg, {
+      const gaiaUrl = `https://vizier.cfa.harvard.edu/viz-bin/votable?-source=I/355/gaiadr3&-c=${encodeURIComponent(targetPos)}&-c.rd=${radiusDeg.toFixed(5)}&-out.max=350`;
+      const cat = A.catalogFromURL(gaiaUrl, {
         name: "Gaia DR3",
         color: "#00d2ff",
         sourceSize: 8,
-        limit: 350,
         onClick: "showTable"
       }, (loadedCat) => {
         state.catalogs.gaia.instance = loadedCat;
@@ -2170,17 +2170,18 @@ function reloadCatalogs() {
     state.catalogs.gaia.instance = null;
   }
 
-  // 2. SIMBAD Objects Overlay
+  // 2. SIMBAD Objects Overlay (CORS-enabled SIMBAD CfA TAP mirror)
   if (state.catalogs.simbad.active) {
     if (state.catalogs.simbad.instance) {
       try { state.aladinInstance.removeLayer(state.catalogs.simbad.instance); } catch (e) {}
     }
     try {
-      const cat = A.catalogFromSimbad(targetPos, radiusDeg, {
+      const adql = `SELECT TOP 150 main_id,ra,dec,otype FROM basic WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',${state.target.ra},${state.target.dec},${radiusDeg.toFixed(5)}))`;
+      const simbadUrl = `https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=votable&query=${encodeURIComponent(adql)}`;
+      const cat = A.catalogFromURL(simbadUrl, {
         name: "SIMBAD",
         color: "#10b981",
         sourceSize: 10,
-        limit: 150,
         onClick: "showTable"
       }, (loadedCat) => {
         state.catalogs.simbad.instance = loadedCat;
