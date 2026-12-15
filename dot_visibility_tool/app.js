@@ -3256,8 +3256,16 @@ function exportBatchCsv() {
 }
 
 /**
- * Live DOT + DFOT Weather & All-Sky Camera (same-origin /api/weather & /api/allsky)
+ * Live DOT + DFOT Weather & All-Sky Camera (same-origin or Tailscale Funnel CORS proxy + Open-Meteo fallback)
  */
+const WX_API_BASE = (() => {
+  const host = (window.location.hostname || "").toLowerCase();
+  if (host === "127.0.0.1" || host === "localhost" || host === "void-pc.tail511a34.ts.net") {
+    return "";
+  }
+  return "https://void-pc.tail511a34.ts.net";
+})();
+
 function initLiveWeather() {
   const navPill = document.getElementById("navWeatherPill");
   const weatherCard = document.getElementById("weatherCard");
@@ -3285,9 +3293,19 @@ function initLiveWeather() {
     const mEl = document.getElementById("wxLightboxTitle");
     if (tEl) tEl.textContent = label;
     if (mEl) mEl.textContent = `${label} (Devasthal)`;
-    const url = `/api/allsky?station=${activeCam}&t=${Date.now()}`;
+    const url = `${WX_API_BASE}/api/allsky?station=${activeCam}&t=${Date.now()}`;
     const thumb = document.getElementById("wxAllskyThumb");
-    if (thumb) thumb.src = url;
+    if (thumb) {
+      thumb.style.display = "";
+      thumb.onerror = () => {
+        thumb.style.display = "none";
+        if (tEl) tEl.textContent = `${label} (Offline / Daytime)`;
+      };
+      thumb.onload = () => {
+        thumb.style.display = "";
+      };
+      thumb.src = url;
+    }
     if (fullImg && lightbox && !lightbox.hidden) fullImg.src = url;
     document.querySelectorAll(".wx-cam-btn").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-cam") === activeCam);
@@ -3307,7 +3325,7 @@ function initLiveWeather() {
   const closeLightbox = () => { if (lightbox) lightbox.hidden = true; };
   if (openBtn && lightbox && fullImg) {
     openBtn.addEventListener("click", () => {
-      fullImg.src = `/api/allsky?station=${activeCam}&t=${Date.now()}`;
+      fullImg.src = `${WX_API_BASE}/api/allsky?station=${activeCam}&t=${Date.now()}`;
       lightbox.hidden = false;
     });
   }
@@ -3329,11 +3347,68 @@ function initLiveWeather() {
     ? `<span style="display:inline-block;transform:rotate(${Math.round(deg)}deg);margin-right:3px;">↓</span>`
     : "";
 
+  async function fetchOpenMeteoFallback() {
+    const omUrl =
+      "https://api.open-meteo.com/v1/forecast?latitude=29.3609&longitude=79.6843"
+      + "&current=temperature_2m,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,surface_pressure,rain"
+      + "&wind_speed_unit=ms&timezone=UTC";
+    const r = await fetch(omUrl, { cache: "no-store" });
+    if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
+    const j = await r.json();
+    const cur = j.current || {};
+    const temp = cur.temperature_2m ?? null;
+    const rh = cur.relative_humidity_2m ?? null;
+    const dew = cur.dew_point_2m ?? null;
+    const ws = cur.wind_speed_10m ?? null;
+    const wd = cur.wind_direction_10m ?? null;
+    const pres = cur.surface_pressure ?? null;
+    const rain = cur.rain ?? 0;
+    const spread = (temp !== null && dew !== null) ? (temp - dew) : null;
+    const obsStatus = (rain > 0 || (rh !== null && rh > 85) || (ws !== null && ws > 15))
+      ? "no_obs"
+      : ((rh !== null && rh > 75) || (ws !== null && ws > 10)) ? "warning" : "safe";
+    return {
+      updated_at_utc: cur.time ? `${cur.time}Z` : new Date().toISOString(),
+      source: "open-meteo",
+      allsky_available: { dot: false, dfot: false },
+      dot: {
+        status: "live",
+        observing_status: obsStatus,
+        air_temp: temp,
+        dew_point_temp: dew,
+        humidity: rh,
+        dew_spread_c: spread,
+        wind_speed: ws,
+        wind_direction: wd,
+        wind_cardinal: "(Open-Meteo)"
+      },
+      dfot: {
+        status: "live",
+        observing_status: obsStatus,
+        outside_temp: temp,
+        dewpoint: dew,
+        humidity: rh,
+        dew_spread_c: spread,
+        wind_speed: ws,
+        wind_dir: wd,
+        wind_cardinal: "(Open-Meteo)",
+        barometer: pres,
+        barometer_trend_3h: null,
+        rain_rate: rain
+      }
+    };
+  }
+
   async function refreshWeather() {
     try {
-      const resp = await fetch("/api/weather", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
+      let data = null;
+      try {
+        const resp = await fetch(`${WX_API_BASE}/api/weather`, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        data = await resp.json();
+      } catch (_) {
+        data = await fetchOpenMeteoFallback();
+      }
       const dot = data.dot || {};
       const dfot = data.dfot || {};
 
@@ -3395,6 +3470,10 @@ function initLiveWeather() {
     } catch (_) {
       const sumEl = document.getElementById("weatherSummary");
       if (sumEl) sumEl.textContent = "Weather offline";
+      const dotMetrics = document.getElementById("wxDotMetrics");
+      if (dotMetrics) dotMetrics.innerHTML = `<span class="wx-meta-muted">Weather proxy unreachable</span>`;
+      const dfotMetrics = document.getElementById("wxDfotMetrics");
+      if (dfotMetrics) dfotMetrics.innerHTML = `<span class="wx-meta-muted">Weather proxy unreachable</span>`;
     }
   }
 

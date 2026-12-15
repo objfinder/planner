@@ -444,6 +444,21 @@ class _NoCacheHandler(SimpleHTTPRequestHandler):
         self.send_error(403, "Directory listing disabled")
         return None
 
+    def _send_cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def do_OPTIONS(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path in ("/api/weather", "/api/allsky"):
+            self.send_response(204)
+            self._send_cors_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_error(405, "Method Not Allowed")
+
     def do_HEAD(self) -> None:
         if not self._check_access() or self._maybe_redirect_planner_root():
             return
@@ -460,6 +475,8 @@ class _NoCacheHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=60")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(body)
             return
@@ -468,23 +485,32 @@ class _NoCacheHandler(SimpleHTTPRequestHandler):
             station = (qs.get("station") or ["dot"])[0]
             img_bytes, ctype = get_allsky_image(station=station)
             if not img_bytes:
-                msg = b"All-sky camera unavailable"
+                msg = json.dumps({"error": "All-sky camera unavailable", "station": station}).encode("utf-8")
                 self.send_response(503)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(msg)))
+                self.send_header("Cache-Control", "no-store")
+                self._send_cors_headers()
                 self.end_headers()
                 self.wfile.write(msg)
                 return
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(img_bytes)))
+            self.send_header("Cache-Control", "public, max-age=60")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(img_bytes)
             return
         super().do_GET()
 
     def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-cache, must-revalidate")
+        has_cc = any(
+            line.lower().startswith(b"cache-control:")
+            for line in getattr(self, "_headers_buffer", [])
+        )
+        if not has_cc:
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
         super().end_headers()
 
     def log_message(self, format: str, *args) -> None:
