@@ -899,12 +899,12 @@ def generate_index_html(
       </div>
     </div>
     <div class="topbar-right">
-      <a class="wx-pill" id="idxWeatherPill" href="planner/" title="Live Devasthal Weather — click to open Visibility Planner">
+      <a class="wx-pill" id="idxWeatherPill" href="{PLANNER_BASE_URL}" target="_blank" rel="noopener" title="Live Devasthal Weather — click to open Visibility Planner">
         <span>DOT<span class="wx-dot" id="idxDotDot" style="background:#8b93a3;"></span><span id="idxDotVal">--%</span></span>
         <span class="muted">|</span>
         <span>DFOT<span class="wx-dot" id="idxDfotDot" style="background:#8b93a3;"></span><span id="idxDfotVal">--%</span></span>
       </a>
-      <a class="btn-primary" href="planner/">Visibility Planner ↗</a>
+      <a class="btn-primary" href="{PLANNER_BASE_URL}" target="_blank" rel="noopener">Visibility Planner ↗</a>
     </div>
   </div>
 </nav>
