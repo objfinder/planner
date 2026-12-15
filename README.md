@@ -10,7 +10,8 @@ If you want real-time Devasthal transient alerts without running your own server
 
 - **Telegram Channel:** [https://t.me/DOT_Transient_Alerts](https://t.me/DOT_Transient_Alerts)
 - **Live Alerts Dashboard:** [https://void-pc.tail511a34.ts.net/](https://void-pc.tail511a34.ts.net/)
-- **Interactive Visibility Planner:** [https://void-pc.tail511a34.ts.net/planner/](https://void-pc.tail511a34.ts.net/planner/)
+- **Interactive Visibility Planner (GitHub Pages):** [https://objfinder.github.io/planner/](https://objfinder.github.io/planner/)
+- **Interactive Visibility Planner (with Live Devasthal Weather/All-Sky):** [https://void-pc.tail511a34.ts.net/planner/](https://void-pc.tail511a34.ts.net/planner/)
 
 > Note: The hosted dashboard and planner demo run on a personal workstation via Tailscale Funnel and may occasionally restart or be briefly offline.
 
@@ -19,8 +20,8 @@ If you want real-time Devasthal transient alerts without running your own server
 ### 1. Clone and install dependencies
 
 ```bash
-git clone https://github.com/objfinder/dot-transient-monitor.git
-cd dot-transient-monitor/dot_alert_monitor
+git clone https://github.com/objfinder/planner.git
+cd planner/dot_alert_monitor
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
