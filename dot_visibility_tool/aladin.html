@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js" charset="utf-8"></script>
+  <script src="catalogs.js"></script>
   <style>
     :root {
       --bg-main: #0A0B0D;
@@ -658,7 +659,7 @@
       }
 
       function getCurrentQueryCone() {
-        if (!aladin) return { targetStr: `${ra} ${dec}`, radiusDeg: Math.max(0.08, initFovDeg * 0.6) };
+        if (!aladin) return { cRa: ra, cDec: dec, targetStr: `${ra} ${dec}`, radiusDeg: Math.max(0.08, initFovDeg * 0.6) };
         const radec = aladin.getRaDec();
         const fovArr = aladin.getFov();
         const cRa = Array.isArray(radec) ? radec[0] : ra;
@@ -666,59 +667,84 @@
         const cFov = Array.isArray(fovArr) ? Math.max(fovArr[0], fovArr[1]) : initFovDeg;
         updateCdsLink(cRa, cDec, cFov);
         return {
+          cRa,
+          cDec,
           targetStr: `${cRa.toFixed(6)} ${cDec.toFixed(6)}`,
           radiusDeg: Math.min(2.0, Math.max(0.05, cFov * 0.55))
         };
       }
 
-      function loadVizierLayer(key, catId, label, color, countElId) {
-        if (!aladin) return;
+      const catAborts = {};
+      const catReqIds = {};
+
+      async function loadVizierLayer(key, catId, label, color, countElId) {
+        if (!aladin || !window.DOTCatalogs) return;
+        if (catAborts[key]) { try { catAborts[key].abort(); } catch (_) {} }
+        const ctrl = new AbortController();
+        catAborts[key] = ctrl;
+        const reqId = (catReqIds[key] = (catReqIds[key] || 0) + 1);
         if (layers[key]) {
           try { aladin.removeLayer(layers[key]); } catch (e) {}
           layers[key] = null;
         }
-        const { targetStr, radiusDeg } = getCurrentQueryCone();
-        const url = `https://vizier.cfa.harvard.edu/viz-bin/votable?-source=${encodeURIComponent(catId)}&-c=${encodeURIComponent(targetStr)}&-c.rd=${radiusDeg.toFixed(5)}&-out.max=300`;
+        const { cRa, cDec, radiusDeg } = getCurrentQueryCone();
+        const catKey = key === "twoMass" ? "twoMass" : key === "gaia" ? "gaia" : "ps1";
+        if (countElId) document.getElementById(countElId).textContent = "…";
         statusEl.textContent = `Querying ${label}…`;
-        const cat = A.catalogFromURL(url, {
-          name: `VizieR: ${label}`,
-          sourceSize: 8,
-          color,
-          onClick: "showTable"
-        }, (loaded) => {
-          layers[key] = loaded;
-          const n = loaded && loaded.sources ? loaded.sources.length : 0;
-          if (countElId) document.getElementById(countElId).textContent = `${n}`;
-          statusEl.textContent = `${label}: ${n} sources loaded`;
-        });
-        if (cat) {
+        try {
+          const sources = await DOTCatalogs.fetchVizierSources(catKey, cRa, cDec, radiusDeg, 20, { signal: ctrl.signal });
+          if (ctrl.signal.aborted || reqId !== catReqIds[key]) return;
+          const cat = DOTCatalogs.createSafeCatalogLayer(A, {
+            name: label,
+            color,
+            sourceSize: 8,
+            sources,
+            showMagLabel: true,
+          });
           aladin.addCatalog(cat);
           layers[key] = cat;
+          if (countElId) document.getElementById(countElId).textContent = `${sources.length}`;
+          statusEl.textContent = `${label}: ${sources.length} sources loaded`;
+        } catch (err) {
+          if (ctrl.signal.aborted || reqId !== catReqIds[key]) return;
+          console.warn(`${label} load failed:`, err);
+          if (countElId) document.getElementById(countElId).textContent = "err";
+          statusEl.textContent = `${label}: offline`;
         }
       }
 
-      function loadSimbadLayer() {
-        if (!aladin) return;
+      async function loadSimbadLayer() {
+        if (!aladin || !window.DOTCatalogs) return;
+        if (catAborts.simbad) { try { catAborts.simbad.abort(); } catch (_) {} }
+        const ctrl = new AbortController();
+        catAborts.simbad = ctrl;
+        const reqId = (catReqIds.simbad = (catReqIds.simbad || 0) + 1);
         if (layers.simbad) {
           try { aladin.removeLayer(layers.simbad); } catch (e) {}
           layers.simbad = null;
         }
-        const { targetStr, radiusDeg } = getCurrentQueryCone();
+        const { cRa, cDec, radiusDeg } = getCurrentQueryCone();
+        document.getElementById("cntSimbad").textContent = "…";
         statusEl.textContent = "Querying SIMBAD…";
-        const cat = A.catalogFromSimbad(targetStr, radiusDeg, {
-          name: "SIMBAD",
-          sourceSize: 8,
-          color: "#6EA873",
-          onClick: "showTable"
-        }, (loaded) => {
-          layers.simbad = loaded;
-          const n = loaded && loaded.sources ? loaded.sources.length : 0;
-          document.getElementById("cntSimbad").textContent = `${n}`;
-          statusEl.textContent = `SIMBAD: ${n} objects loaded`;
-        });
-        if (cat) {
+        try {
+          const sources = await DOTCatalogs.fetchSimbadSources(cRa, cDec, radiusDeg, { signal: ctrl.signal });
+          if (ctrl.signal.aborted || reqId !== catReqIds.simbad) return;
+          const cat = DOTCatalogs.createSafeCatalogLayer(A, {
+            name: "SIMBAD",
+            color: "#6EA873",
+            sourceSize: 8,
+            sources,
+            showMagLabel: true,
+          });
           aladin.addCatalog(cat);
           layers.simbad = cat;
+          document.getElementById("cntSimbad").textContent = `${sources.length}`;
+          statusEl.textContent = `SIMBAD: ${sources.length} objects loaded`;
+        } catch (err) {
+          if (ctrl.signal.aborted || reqId !== catReqIds.simbad) return;
+          console.warn("SIMBAD load failed:", err);
+          document.getElementById("cntSimbad").textContent = "err";
+          statusEl.textContent = "SIMBAD: offline";
         }
       }
 

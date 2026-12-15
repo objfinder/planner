@@ -2129,138 +2129,95 @@ function toggleCollapseFov() {
 /**
  * Astronomical Catalogue Overlays (Gaia DR3, SIMBAD, 2MASS, Pan-STARRS, Batch)
  */
+let _catalogAbortCtrl = null;
+let _catalogReqId = 0;
+
 function reloadCatalogs() {
-  if (!state.aladinInstance || typeof A === "undefined") {
+  if (!state.aladinInstance || typeof A === "undefined" || !window.DOTCatalogs) {
     updateCatalogHud();
     drawFallbackFov();
     return;
   }
 
+  // Cancel any in-flight catalog requests from previous targets or rapid FoV/Mag changes
+  if (_catalogAbortCtrl) {
+    try { _catalogAbortCtrl.abort(); } catch (_) {}
+  }
+  _catalogAbortCtrl = new AbortController();
+  const signal = _catalogAbortCtrl.signal;
+  const reqId = ++_catalogReqId;
+
   const inst = state.instruments[state.selectedInstrument];
   const radiusDeg = Math.max(0.12, (inst.fovW / 60.0) * 1.3);
-  const targetPos = `${state.target.ra} ${state.target.dec}`;
+  const raDeg = state.target.ra;
+  const decDeg = state.target.dec;
   const magEl = document.getElementById("catalogMagLimit");
   const magLimit = (magEl && parseFloat(magEl.value)) || 18;
 
-  // 1. Gaia DR3 Catalog Overlay (CORS-enabled VizieR CfA mirror)
-  if (state.catalogs.gaia.active) {
-    if (state.catalogs.gaia.instance) {
-      try { state.aladinInstance.removeLayer(state.catalogs.gaia.instance); } catch (e) {}
+  const removeLayer = (catObj) => {
+    if (catObj.instance) {
+      try { state.aladinInstance.removeLayer(catObj.instance); } catch (_) {}
+      catObj.instance = null;
     }
-    try {
-      const gaiaUrl = `https://vizier.cfa.harvard.edu/viz-bin/votable?-source=I/355/gaiadr3&-c=${encodeURIComponent(targetPos)}&-c.rd=${radiusDeg.toFixed(5)}&-out.max=350`;
-      const cat = A.catalogFromURL(gaiaUrl, {
-        name: "Gaia DR3",
-        color: "#00d2ff",
-        sourceSize: 8,
-        onClick: "showTable"
-      }, (loadedCat) => {
-        state.catalogs.gaia.instance = loadedCat;
-        updateCatalogHud();
-      });
-      if (cat) {
-        state.aladinInstance.addCatalog(cat);
-        state.catalogs.gaia.instance = cat;
-      }
-    } catch (e) {
-      console.warn("Gaia DR3 load error:", e);
-    }
-  } else if (state.catalogs.gaia.instance) {
-    try { state.aladinInstance.removeLayer(state.catalogs.gaia.instance); } catch (e) {}
-    state.catalogs.gaia.instance = null;
-  }
+  };
 
-  // 2. SIMBAD Objects Overlay (CORS-enabled SIMBAD CfA TAP mirror)
-  if (state.catalogs.simbad.active) {
-    if (state.catalogs.simbad.instance) {
-      try { state.aladinInstance.removeLayer(state.catalogs.simbad.instance); } catch (e) {}
+  const loadRemoteCatalog = async (stateKey, fetchFn, { name, color, sourceSize }) => {
+    const catObj = state.catalogs[stateKey];
+    removeLayer(catObj);
+    if (!catObj.active) {
+      catObj.status = "";
+      updateCatalogHud();
+      return;
     }
+    catObj.status = "Loading…";
+    updateCatalogHud();
     try {
-      const adql = `SELECT TOP 150 main_id,ra,dec,otype FROM basic WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',${state.target.ra},${state.target.dec},${radiusDeg.toFixed(5)}))`;
-      const simbadUrl = `https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=votable&query=${encodeURIComponent(adql)}`;
-      const cat = A.catalogFromURL(simbadUrl, {
-        name: "SIMBAD",
-        color: "#10b981",
-        sourceSize: 10,
-        onClick: "showTable"
-      }, (loadedCat) => {
-        state.catalogs.simbad.instance = loadedCat;
-        updateCatalogHud();
+      const sources = await fetchFn();
+      if (signal.aborted || reqId !== _catalogReqId) return;
+      removeLayer(catObj);
+      const layer = DOTCatalogs.createSafeCatalogLayer(A, {
+        name,
+        color,
+        sourceSize,
+        sources,
+        showMagLabel: true,
       });
-      if (cat) {
-        state.aladinInstance.addCatalog(cat);
-        state.catalogs.simbad.instance = cat;
-      }
-    } catch (e) {
-      console.warn("SIMBAD catalog error:", e);
+      state.aladinInstance.addCatalog(layer);
+      catObj.instance = layer;
+      catObj.status = sources.length > 0 ? `${sources.length}` : "0 in Mag cut";
+    } catch (err) {
+      if (signal.aborted || reqId !== _catalogReqId || (err && err.name === "AbortError")) return;
+      console.warn(`${name} catalog fetch failed:`, err);
+      catObj.status = "Offline · Retry";
     }
-  } else if (state.catalogs.simbad.instance) {
-    try { state.aladinInstance.removeLayer(state.catalogs.simbad.instance); } catch (e) {}
-    state.catalogs.simbad.instance = null;
-  }
+    updateCatalogHud();
+  };
 
-  // 3. 2MASS Point Source Catalog (Direct VizieR II/246/out cone search with clickable J/H/K table)
-  if (state.catalogs.twoMass.active) {
-    if (state.catalogs.twoMass.instance) {
-      try { state.aladinInstance.removeLayer(state.catalogs.twoMass.instance); } catch (e) {}
-      state.catalogs.twoMass.instance = null;
-    }
-    try {
-      const vizierUrl = `https://vizier.cfa.harvard.edu/viz-bin/votable?-source=II/246/out&-c=${encodeURIComponent(targetPos)}&-c.rd=${radiusDeg.toFixed(5)}&-out.max=250`;
-      const cat = A.catalogFromURL(vizierUrl, {
-        name: "VizieR: 2MASS",
-        sourceSize: 8,
-        color: "#e05252",
-        onClick: "showTable"
-      }, (loadedCat) => {
-        state.catalogs.twoMass.instance = loadedCat;
-        updateCatalogHud();
-      });
-      if (cat) {
-        state.aladinInstance.addCatalog(cat);
-        state.catalogs.twoMass.instance = cat;
-      }
-    } catch (e) {
-      console.warn("2MASS error:", e);
-    }
-  } else if (state.catalogs.twoMass.instance) {
-    try { state.aladinInstance.removeLayer(state.catalogs.twoMass.instance); } catch (e) {}
-    state.catalogs.twoMass.instance = null;
-  }
-
-  // 4. Pan-STARRS DR1 Catalog
-  if (state.catalogs.panstarrs.active) {
-    if (state.catalogs.panstarrs.instance) {
-      try { state.aladinInstance.removeLayer(state.catalogs.panstarrs.instance); } catch (e) {}
-    }
-    try {
-      const cat = A.catalogFromVizieR("II/349/ps1", targetPos, radiusDeg, {
-        name: "Pan-STARRS",
-        color: "#ec4899",
-        sourceSize: 8,
-        limit: 200,
-        onClick: "showTable"
-      }, (loadedCat) => {
-        state.catalogs.panstarrs.instance = loadedCat;
-        updateCatalogHud();
-      });
-      if (cat) {
-        state.aladinInstance.addCatalog(cat);
-        state.catalogs.panstarrs.instance = cat;
-      }
-    } catch (e) {
-      console.warn("Pan-STARRS error:", e);
-    }
-  } else if (state.catalogs.panstarrs.instance) {
-    try { state.aladinInstance.removeLayer(state.catalogs.panstarrs.instance); } catch (e) {}
-    state.catalogs.panstarrs.instance = null;
-  }
+  // Fire active remote catalogs concurrently with clean AbortController + reqId guards
+  loadRemoteCatalog(
+    "gaia",
+    () => DOTCatalogs.fetchVizierSources("gaia", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+    { name: "Gaia DR3", color: "#00d2ff", sourceSize: 8 }
+  );
+  loadRemoteCatalog(
+    "simbad",
+    () => DOTCatalogs.fetchSimbadSources(raDeg, decDeg, radiusDeg, { signal }),
+    { name: "SIMBAD", color: "#10b981", sourceSize: 10 }
+  );
+  loadRemoteCatalog(
+    "twoMass",
+    () => DOTCatalogs.fetchVizierSources("twoMass", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+    { name: "2MASS", color: "#e05252", sourceSize: 8 }
+  );
+  loadRemoteCatalog(
+    "panstarrs",
+    () => DOTCatalogs.fetchVizierSources("ps1", raDeg, decDeg, radiusDeg, magLimit, { signal }),
+    { name: "Pan-STARRS", color: "#ec4899", sourceSize: 8 }
+  );
 
   // 5. Batch Targets Catalog Overlay
   if (state.catalogs.batch.active && state.batchTargets.length > 0) {
-    if (state.catalogs.batch.instance) {
-      try { state.aladinInstance.removeLayer(state.catalogs.batch.instance); } catch (e) {}
-    }
+    removeLayer(state.catalogs.batch);
     try {
       const batchCat = A.catalog({ name: "Batch Targets", color: "#eab308", sourceSize: 12, shape: "cross" });
       state.batchTargets.forEach(t => {
@@ -2268,12 +2225,13 @@ function reloadCatalogs() {
       });
       state.aladinInstance.addCatalog(batchCat);
       state.catalogs.batch.instance = batchCat;
+      state.catalogs.batch.status = `${state.batchTargets.length}`;
     } catch (e) {
       console.warn("Batch catalog error:", e);
     }
-  } else if (state.catalogs.batch.instance) {
-    try { state.aladinInstance.removeLayer(state.catalogs.batch.instance); } catch (e) {}
-    state.catalogs.batch.instance = null;
+  } else {
+    removeLayer(state.catalogs.batch);
+    state.catalogs.batch.status = "";
   }
 
   updateCatalogHud();
@@ -2284,13 +2242,14 @@ function updateCatalogHud() {
   const statusEl = document.getElementById("catalogStatusText");
   if (!statusEl) return;
   const activeList = [];
-  if (state.catalogs.gaia.active) activeList.push("Gaia DR3 (★)");
-  if (state.catalogs.simbad.active) activeList.push("SIMBAD (■)");
-  if (state.catalogs.twoMass.active) activeList.push("2MASS (◆)");
-  if (state.catalogs.panstarrs.active) activeList.push("Pan-STARRS (✕)");
-  if (state.catalogs.batch.active) activeList.push("Batch Targets (✦)");
+  const fmtChip = (label, catObj) => (catObj.status ? `${label}: ${catObj.status}` : label);
+  if (state.catalogs.gaia.active) activeList.push(fmtChip("Gaia", state.catalogs.gaia));
+  if (state.catalogs.simbad.active) activeList.push(fmtChip("SIMBAD", state.catalogs.simbad));
+  if (state.catalogs.twoMass.active) activeList.push(fmtChip("2MASS", state.catalogs.twoMass));
+  if (state.catalogs.panstarrs.active) activeList.push(fmtChip("PS1", state.catalogs.panstarrs));
+  if (state.catalogs.batch.active) activeList.push(fmtChip("Batch", state.catalogs.batch));
 
-  statusEl.textContent = activeList.length > 0 ? activeList.join(" • ") : "None";
+  statusEl.textContent = activeList.length > 0 ? activeList.join(" · ") : "None";
 }
 
 function updateAladinFov(preserveView = false) {
