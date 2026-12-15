@@ -19,7 +19,7 @@ If you want real-time Devasthal transient alerts without running your own server
 ### 1. Clone and install dependencies
 
 ```bash
-git clone https://github.com/Yashandyash30/dot-transient-monitor.git
+git clone https://github.com/objfinder/dot-transient-monitor.git
 cd dot-transient-monitor/dot_alert_monitor
 python3 -m venv .venv
 source .venv/bin/activate
