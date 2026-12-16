@@ -28,6 +28,14 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      - name: Stamp asset cache-busting query params
+        run: |
+          SHA="${GITHUB_SHA::7}"
+          sed -i -E \
+            -e "s|(href=\"style\.css)(\?v=[^\"]*)?(\")|\1?v=${SHA}\3|g" \
+            -e "s|(src=\"(astro|catalogs|app)\.js)(\?v=[^\"]*)?(\")|\1?v=${SHA}\4|g" \
+            dot_visibility_tool/index.html dot_visibility_tool/aladin.html
+
       - name: Upload Visibility Planner artifact
         uses: actions/upload-pages-artifact@v3
         with:
