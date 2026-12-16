@@ -1078,11 +1078,11 @@ function updatePlotHeaderAndLegend(tl, lim, pt) {
   const meta = getObservabilityBadgeMeta(tl, lim);
 
   if (banner) {
-    banner.textContent = `TARGET ELEVATION & AIR MASS VS TIME — ${state.target.name}  |  Devasthal (${lim.label})`;
+    banner.textContent = `TARGET ELEVATION & AIR MASS VS TIME — ${state.target.name} | Devasthal`;
   }
   if (badge) {
-    badge.textContent = meta.text;
-    badge.className = `plot-status-pill ${meta.cls}`;
+    badge.textContent = `(${meta.text})`;
+    badge.className = `plot-status-inline ${meta.cls}`;
   }
   if (moonInfo && pt) {
     moonInfo.textContent = `${(pt.moonPhase * 100).toFixed(0)}% illum · Sep ${pt.moonSep.toFixed(0)}°`;
@@ -1225,10 +1225,10 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
 
   const lim = getTelescopeLimits();
   const yScale = scales.y;
-  const isNarrow = chart.width < 480;
+  const isCompact = chart.width < 640;
 
   if (!isMoonPanel) {
-    // Highlight valid dark-sky observable window (Sun < -18° and within telescope limits) via merged spans
+    // Highlight valid dark-sky observable window (Sun < -18° and within telescope limits) via subtle vertical shading
     const withinDec = lim.maxDec === null || state.target.dec <= lim.maxDec;
     const isWinOk = (p) => withinDec && p.sunAlt <= -18.0 && p.targetAlt >= lim.minAlt && p.targetAlt <= lim.maxAlt;
     let winStart = null;
@@ -1239,10 +1239,8 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
       } else if (!ok && winStart !== null) {
         const x1 = xScale.getPixelForValue(winStart);
         const x2 = xScale.getPixelForValue(i);
-        ctx.fillStyle = "rgba(90, 185, 252, 0.05)";
+        ctx.fillStyle = "rgba(90, 185, 252, 0.055)";
         ctx.fillRect(x1, chartArea.top, x2 - x1, chartArea.bottom - chartArea.top);
-        ctx.fillStyle = "rgba(56, 189, 248, 0.60)";
-        ctx.fillRect(x1, chartArea.top, x2 - x1, 2.5);
         winStart = null;
       }
     }
@@ -1283,21 +1281,21 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
     ctx.lineTo(chartArea.right, yUnobs);
     ctx.stroke();
 
-    ctx.font = isNarrow ? "500 8.5px 'JetBrains Mono', monospace" : "500 9.5px 'JetBrains Mono', monospace";
+    ctx.font = isCompact ? "500 7.5px 'JetBrains Mono', monospace" : "500 9px 'JetBrains Mono', monospace";
     ctx.textBaseline = "bottom";
     ctx.textAlign = "left";
     ctx.fillStyle = "#4ade80";
     const obsAm = getAirmass(obsAltLabel);
-    const obsText = isNarrow
+    const obsText = isCompact
       ? `Obs (${obsAltLabel.toFixed(0)}° / X=${obsAm < 10 ? obsAm.toFixed(1) : "2.0"})`
       : `Observable Limit (${obsAltLabel.toFixed(0)}° / X=${obsAm < 10 ? obsAm.toFixed(2) : "2.00"})`;
-    ctx.fillText(obsText, chartArea.left + 8, yObs30 - 3);
+    ctx.fillText(obsText, chartArea.left + 6, yObs30 - 2);
 
     ctx.fillStyle = "#f87171";
     const margTxt = isDfot
-      ? (isNarrow ? "Marginal (20°)" : "Marginal Limit (20°)")
-      : (lim.minAlt === 20 ? (isNarrow ? "Marginal (20°)" : "Marginal Limit (20°)") : `Lower (${lim.minAlt.toFixed(0)}°)`);
-    ctx.fillText(margTxt, chartArea.left + 8, yUnobs - 3);
+      ? (isCompact ? "Marginal (20°)" : "Marginal Limit (20°)")
+      : (lim.minAlt === 20 ? (isCompact ? "Marginal (20°)" : "Marginal Limit (20°)") : `Lower (${lim.minAlt.toFixed(0)}°)`);
+    ctx.fillText(margTxt, chartArea.left + 6, yUnobs - 2);
 
     // 3.6m DOT Soft Zenith Keyhole warning band (> maxAlt)
     if (lim.maxAlt < 90.0) {
@@ -1307,7 +1305,7 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
         ctx.fillRect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, yUpper - chartArea.top);
       }
       ctx.strokeStyle = "rgba(239, 68, 68, 0.82)";
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.05;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.moveTo(chartArea.left, yUpper);
@@ -1315,16 +1313,13 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
       ctx.stroke();
 
       ctx.fillStyle = "#f87171";
-      const khLabel = isNarrow
-        ? `Keyhole (${lim.maxAlt.toFixed(0)}°)`
-        : `Upper Limit (${lim.maxAlt.toFixed(0)}° DOT Keyhole)`;
-      if (yUpper - chartArea.top >= 8) {
-        ctx.textBaseline = "bottom";
-        ctx.fillText(khLabel, chartArea.left + 8, yUpper - 2);
-      } else {
-        ctx.textBaseline = "top";
-        ctx.fillText(khLabel, chartArea.left + 8, yUpper + 3);
-      }
+      ctx.textBaseline = "top";
+      const khLabel = isCompact
+        ? `Keyhole (>${lim.maxAlt.toFixed(0)}°)`
+        : `Zenith Limit >${lim.maxAlt.toFixed(0)}° (DOT Keyhole)`;
+      const bandH = yUpper - chartArea.top;
+      const khY = bandH >= 12 ? chartArea.top + 2 : yUpper + 3;
+      ctx.fillText(khLabel, chartArea.left + 6, khY);
     }
 
     // 1.3m DFOT Dec > +75° clear notice
@@ -1368,26 +1363,26 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
   // Vertical twilight boundary lines (Sunset, Astro Dusk, Astro Dawn, Sunrise)
   const plotTl = state.plotTimelineObj || liveTl;
   const vlines = [
-    { h: plotTl.events.sunset, col: "rgba(250, 204, 21, 0.88)", dash: [5, 4], label: "Sunset ", yAlt: 84.0, align: "right" },
-    { h: plotTl.events.astroDusk, col: "rgba(251, 146, 60, 0.88)", dash: [2, 3], label: " Astro Dusk", yAlt: 58.0, align: "left" },
-    { h: plotTl.events.astroDawn, col: "rgba(251, 146, 60, 0.88)", dash: [2, 3], label: "Astro Dawn ", yAlt: 58.0, align: "right" },
-    { h: plotTl.events.sunrise, col: "rgba(250, 204, 21, 0.88)", dash: [5, 4], label: " Sunrise", yAlt: 84.0, align: "left" }
+    { h: plotTl.events.sunset, col: "rgba(250, 204, 21, 0.88)", dash: [5, 4], label: "Sunset ", yAlt: 82.0, align: "right" },
+    { h: plotTl.events.astroDusk, col: "rgba(251, 146, 60, 0.88)", dash: [2, 3], label: " Astro Dusk", yAlt: 70.0, align: "left" },
+    { h: plotTl.events.astroDawn, col: "rgba(251, 146, 60, 0.88)", dash: [2, 3], label: "Astro Dawn ", yAlt: 70.0, align: "right" },
+    { h: plotTl.events.sunrise, col: "rgba(250, 204, 21, 0.88)", dash: [5, 4], label: " Sunrise", yAlt: 82.0, align: "left" }
   ];
 
   vlines.forEach((v) => {
     if (v.h === null || v.h === undefined) return;
     const xPos = xScale.getPixelForValue(hourToPlotIdx(v.h));
     ctx.strokeStyle = v.col;
-    ctx.lineWidth = isMoonPanel ? 1.0 : 1.15;
+    ctx.lineWidth = isMoonPanel ? 1.0 : 1.1;
     ctx.setLineDash(v.dash);
     ctx.beginPath();
     ctx.moveTo(xPos, chartArea.top);
     ctx.lineTo(xPos, chartArea.bottom);
     ctx.stroke();
 
-    if (!isMoonPanel && !isNarrow) {
+    if (!isMoonPanel) {
       ctx.fillStyle = v.col;
-      ctx.font = "500 9.5px 'JetBrains Mono', monospace";
+      ctx.font = isCompact ? "500 7.5px 'JetBrains Mono', monospace" : "500 9px 'JetBrains Mono', monospace";
       ctx.textAlign = v.align;
       ctx.textBaseline = "top";
       const yTxt = yScale.getPixelForValue(v.yAlt);
@@ -1404,7 +1399,7 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
     const curX = xScale.getPixelForValue(hourToPlotIdx(curIstH));
 
     ctx.strokeStyle = "rgba(16, 185, 129, 0.92)";
-    ctx.lineWidth = isMoonPanel ? 1.3 : 1.5;
+    ctx.lineWidth = isMoonPanel ? 1.2 : 1.4;
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.moveTo(curX, chartArea.top);
@@ -1412,21 +1407,12 @@ function drawSharedTwilightAndMarkers(chart, { isMoonPanel = false } = {}) {
     ctx.stroke();
 
     if (!isMoonPanel) {
-      const placeLeft = curX > chartArea.right - 44;
-      ctx.font = "700 9.5px 'JetBrains Mono', monospace";
-      const badgeW = 28;
-      const badgeH = 15;
-      const bx = placeLeft ? curX - badgeW - 4 : curX + 4;
-      const by = chartArea.bottom - badgeH - 5;
-      ctx.fillStyle = "rgba(6, 78, 59, 0.88)";
-      ctx.fillRect(bx, by, badgeW, badgeH);
-      ctx.strokeStyle = "rgba(16, 185, 129, 0.7)";
-      ctx.lineWidth = 0.9;
-      ctx.strokeRect(bx, by, badgeW, badgeH);
+      const placeLeft = curX > chartArea.right - 32;
+      ctx.font = isCompact ? "700 7.5px 'JetBrains Mono', monospace" : "700 8.5px 'JetBrains Mono', monospace";
       ctx.fillStyle = "#34d399";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Now", bx + badgeW / 2, by + badgeH / 2 + 0.5);
+      ctx.textAlign = placeLeft ? "right" : "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(placeLeft ? "Now " : " Now", curX, chartArea.bottom - 3);
     }
   }
 
@@ -1453,44 +1439,6 @@ function drawPlotAfterDatasets(chart, { isMoonPanel = false } = {}) {
   ctx.lineWidth = 1;
   ctx.setLineDash([]);
   ctx.strokeRect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
-
-  const plotTl = state.plotTimelineObj || liveTl;
-  if (!isMoonPanel && plotTl.transit && plotTl.transit.alt > 0 && plotTl.transit.alt <= 90) {
-    const tr = plotTl.transit;
-    const xTr = xScale.getPixelForValue(hourToPlotIdx(tr.timeHours));
-    const yTr = yScale.getPixelForValue(tr.alt);
-    if (xTr >= chartArea.left && xTr <= chartArea.right && yTr >= chartArea.top && yTr <= chartArea.bottom) {
-      // Peak dot
-      ctx.beginPath();
-      ctx.arc(xTr, yTr, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = "#05070d";
-      ctx.fill();
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Peak label pill (place cleanly below peak when near top/keyhole/sunset, else above)
-      const trTime = formatHourHHMM(tr.timeHours);
-      const peakLabel = `Peak ${tr.alt.toFixed(1)}° (${trTime} IST)`;
-      ctx.font = "600 9.5px 'JetBrains Mono', monospace";
-      const tw = ctx.measureText(peakLabel).width;
-      const boxW = tw + 10;
-      const boxH = 15;
-      const boxX = Math.max(chartArea.left + 4, Math.min(xTr - boxW / 2, chartArea.right - boxW - 4));
-      const nearTopOrKeyhole = tr.alt >= 73.0 || (yTr - boxH - 6 < chartArea.top + 16);
-      const boxY = nearTopOrKeyhole ? yTr + 9 : yTr - boxH - 6;
-
-      ctx.fillStyle = "rgba(12, 15, 22, 0.90)";
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-      ctx.lineWidth = 0.9;
-      ctx.fillRect(boxX, boxY, boxW, boxH);
-      ctx.strokeRect(boxX, boxY, boxW, boxH);
-      ctx.fillStyle = "#bae6fd";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(peakLabel, boxX + boxW / 2, boxY + boxH / 2 + 0.5);
-    }
-  }
 
   // Scrubber indicator (dashed brass line only when user is scrubbing/playing/non-today; dot always shown)
   const isToday = state.dateStr === getCurrentObservatoryDateStr();
@@ -1700,7 +1648,9 @@ function updateCharts() {
       plugins: [observatoryPlotPlugin],
       options: {
         responsive: true,
-        maintainAspectRatio: false,
+        maintainAspectRatio: true,
+        aspectRatio: 1.95,
+        layout: { padding: { top: 2, bottom: 2, left: 2, right: 2 } },
         animation: { duration: 220 },
         interaction: { mode: "index", intersect: false },
         scales: {
@@ -1712,13 +1662,7 @@ function updateCharts() {
               const indices = axis.chart.width < 520 ? mobileIstTicks : desktopIstTicks;
               axis.ticks = indices.map(v => ({ value: v }));
             },
-            ticks: {
-              color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 9.5 },
-              maxRotation: 0,
-              autoSkip: false,
-              callback: (val) => timeLabels[val] || ""
-            },
+            ticks: { display: false },
             title: { display: false }
           },
           xUtc: {
@@ -1734,7 +1678,7 @@ function updateCharts() {
             },
             ticks: {
               color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 9 },
+              font: (ctx) => ({ family: "'JetBrains Mono', monospace", size: ctx.chart.width < 640 ? 8 : 9 }),
               maxRotation: 0,
               autoSkip: false,
               callback: (val) => {
@@ -1747,7 +1691,7 @@ function updateCharts() {
               display: true,
               text: "Time (UTC)",
               color: "#94a3b8",
-              font: { family: "'Space Grotesk', sans-serif", size: 9.5 },
+              font: (ctx) => ({ family: "'Space Grotesk', sans-serif", size: ctx.chart.width < 640 ? 8.5 : 9.5 }),
               padding: { bottom: 2 }
             }
           },
@@ -1759,14 +1703,14 @@ function updateCharts() {
             ticks: {
               stepSize: 10,
               color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 9.5 },
+              font: (ctx) => ({ family: "'JetBrains Mono', monospace", size: ctx.chart.width < 640 ? 8 : 9.5 }),
               callback: (v) => `${v}°`
             },
             title: {
               display: true,
-              text: "Elevation (degrees)",
+              text: "Elevation (deg)",
               color: "#38bdf8",
-              font: { family: "'Space Grotesk', sans-serif", size: 10.5, weight: "bold" }
+              font: (ctx) => ({ family: "'Space Grotesk', sans-serif", size: ctx.chart.width < 640 ? 8.5 : 10, weight: "bold" })
             }
           },
           yAirmass: {
@@ -1780,7 +1724,7 @@ function updateCharts() {
             },
             ticks: {
               color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 9 },
+              font: (ctx) => ({ family: "'JetBrains Mono', monospace", size: ctx.chart.width < 640 ? 8 : 9 }),
               autoSkip: false,
               callback: (alt) => {
                 const air = getAirmass(alt);
@@ -1789,9 +1733,9 @@ function updateCharts() {
             },
             title: {
               display: true,
-              text: "Airmass (Sec z)",
+              text: "Airmass",
               color: "#94a3b8",
-              font: { family: "'Space Grotesk', sans-serif", size: 10 }
+              font: (ctx) => ({ family: "'Space Grotesk', sans-serif", size: ctx.chart.width < 640 ? 8.5 : 10 })
             }
           }
         },
@@ -1886,7 +1830,9 @@ function updateMoonChart(timeLabels, moonSepData) {
       plugins: [moonSepPlugin],
       options: {
         responsive: true,
-        maintainAspectRatio: false,
+        maintainAspectRatio: true,
+        aspectRatio: 5.4,
+        layout: { padding: { top: 2, bottom: 2, left: 2, right: 2 } },
         animation: { duration: 220 },
         interaction: { mode: "index", intersect: false },
         scales: {
@@ -1899,16 +1845,16 @@ function updateMoonChart(timeLabels, moonSepData) {
             },
             ticks: {
               color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 9 },
+              font: (ctx) => ({ family: "'JetBrains Mono', monospace", size: ctx.chart.width < 640 ? 8 : 9 }),
               maxRotation: 0,
               autoSkip: false,
               callback: (val) => timeLabels[val] || ""
             },
             title: {
               display: true,
-              text: "Time of Day (IST - Local Time)",
+              text: "Time (IST)",
               color: "#94a3b8",
-              font: { family: "'Space Grotesk', sans-serif", size: 9.5 },
+              font: (ctx) => ({ family: "'Space Grotesk', sans-serif", size: ctx.chart.width < 640 ? 8.5 : 9.5 }),
               padding: { top: 2 }
             }
           },
@@ -1925,14 +1871,14 @@ function updateMoonChart(timeLabels, moonSepData) {
             ticks: {
               stepSize: 60,
               color: "#94a3b8",
-              font: { family: "'JetBrains Mono', monospace", size: 8.5 },
+              font: (ctx) => ({ family: "'JetBrains Mono', monospace", size: ctx.chart.width < 640 ? 7.5 : 8.5 }),
               callback: (v) => `${v}°`
             },
             title: {
               display: true,
-              text: "Moon Dist.",
+              text: "Moon Sep",
               color: "#f59e0b",
-              font: { family: "'Space Grotesk', sans-serif", size: 9.5, weight: "bold" }
+              font: (ctx) => ({ family: "'Space Grotesk', sans-serif", size: ctx.chart.width < 640 ? 8 : 9.5, weight: "bold" })
             }
           },
           ySpacer: {
