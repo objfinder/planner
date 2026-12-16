@@ -184,6 +184,18 @@ function raDecToAltAz(raDeg, decDeg, lstDeg, latDeg) {
 }
 
 /**
+ * Parallactic Angle (degrees, -180 to +180)
+ */
+function getParallacticAngle(haDeg, decDeg, latDeg) {
+  const ha = haDeg * RAD;
+  const dec = decDeg * RAD;
+  const lat = latDeg * RAD;
+  const y = Math.sin(ha);
+  const x = Math.tan(lat) * Math.cos(dec) - Math.sin(dec) * Math.cos(ha);
+  return Math.atan2(y, x) * DEG;
+}
+
+/**
  * Atmospheric Airmass using Kasten & Young (1989) formula
  */
 function getAirmass(altDeg) {
@@ -303,7 +315,8 @@ function computeVisibilityTimeline(dateStr, target, options = {}) {
   const month = parts[1];
   const day = parts[2];
 
-  // We sample 24 hours of Local Time from 00:00 to 24:00 (step = 5 mins -> 289 points)
+  // We sample 24 hours of Local Time (default 00:00..24:00, or startLocalHour..startLocalHour+24 for continuous night plot)
+  const startLocalHour = options.startLocalHour !== undefined ? options.startLocalHour : 0;
   const steps = 288;
   const timeline = [];
   let transitPoint = { alt: -99, timeHours: 0, index: 0, airmass: 99 };
@@ -330,14 +343,16 @@ function computeVisibilityTimeline(dateStr, target, options = {}) {
   let prevSunAlt = null;
 
   for (let i = 0; i <= steps; i++) {
-    const localHour = i * dtHours;
-    const utHour = localHour - tz;
+    const rawLocalHour = startLocalHour + i * dtHours;
+    const localHour = ((rawLocalHour % 24) + 24) % 24;
+    const utHour = rawLocalHour - tz;
     const jd = getJulianDay(year, month, day, utHour);
     const lst = getLST(jd, lon);
 
     // Target Alt/Az
     const targetCoord = raDecToAltAz(target.ra, target.dec, lst, lat);
     const targetAirmass = getAirmass(targetCoord.alt);
+    const parallacticAngle = getParallacticAngle(targetCoord.ha, target.dec, lat);
 
     // Sun Alt/Az
     const sun = getSunCoords(jd);
@@ -390,6 +405,7 @@ function computeVisibilityTimeline(dateStr, target, options = {}) {
       lst: lst,
       targetAlt: targetCoord.alt,
       targetAz: targetCoord.az,
+      parallacticAngle: parallacticAngle,
       targetAirmass: targetAirmass,
       sunAlt: sunCoord.alt,
       moonAlt: moonCoord.alt,
@@ -524,6 +540,7 @@ if (typeof window !== "undefined") {
   window.getGMST = getGMST;
   window.getLST = getLST;
   window.raDecToAltAz = raDecToAltAz;
+  window.getParallacticAngle = getParallacticAngle;
   window.getAirmass = getAirmass;
   window.getSunCoords = getSunCoords;
   window.getMoonCoords = getMoonCoords;

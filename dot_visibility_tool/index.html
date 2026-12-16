@@ -353,7 +353,7 @@
         <div class="summary-card">
           <span class="summary-label">Sunset / Sunrise (DOT)</span>
           <span class="summary-val" id="sumSunTimes">--:-- / --:--</span>
-          <span class="summary-sub">Red lines on plot</span>
+          <span class="summary-sub">Yellow dashed lines on plot</span>
         </div>
         <div class="summary-card">
           <span class="summary-label">Moon Illumination</span>
@@ -371,29 +371,36 @@
               <input type="checkbox" id="plotBatchOverlayToggle">
               <span>Overlay Batch</span>
             </label>
+            <button class="btn btn-sm btn-ghost" id="btnExportPlotPng" title="Download Visibility Plot as PNG">Export PNG</button>
             <button class="card-icon-btn card-collapse-btn" title="Collapse / Expand">–</button>
             <button class="card-icon-btn card-maximize-btn" data-card="elevationCard" title="Maximize / Full View">⤢</button>
           </div>
         </div>
-        <div class="card-body" style="padding: 10px;">
+        <div class="card-body">
+          <!-- Observatory Plot Title Header (matching gcnalerts plotter.py) -->
+          <div class="plot-title-banner">
+            <span class="plot-title-main" id="plotTitleBanner">TARGET ELEVATION &amp; AIR MASS VS TIME — SN2006aj | Devasthal</span>
+            <span class="plot-status-pill" id="plotStatusBadge">--</span>
+          </div>
+
           <!-- Primary Elevation Chart -->
           <div class="chart-container-box">
             <canvas id="elevationChartCanvas"></canvas>
           </div>
 
           <!-- Moon Angular Separation Synchronized Sub-Chart (Docked) -->
-          <div class="subchart-container-box" style="margin-top: 4px;">
+          <div class="subchart-container-box">
             <canvas id="moonChartCanvas"></canvas>
           </div>
 
-          <!-- Single-Line Compact Legend Bar -->
+          <!-- Observatory Legend Bar (matching plotter.py) -->
           <div class="chart-legend-custom">
-            <span class="legend-badge"><span class="legend-line" style="background: #D2CF9A;"></span>Target</span>
-            <span class="legend-badge"><span class="legend-line" style="background: #8F997A; border-top: 1px dashed #D2CF9A;"></span>Moon</span>
-            <span class="legend-badge"><span class="legend-line" style="background: #D4A34A;"></span>Moon Sep (&lt;30°)</span>
-            <span class="legend-badge"><span class="legend-line" style="background: rgba(154, 126, 59, 0.7);"></span>Day (Sun Up)</span>
-            <span class="legend-badge"><span class="legend-line" style="background: rgba(212, 163, 74, 0.55);"></span>Twilight (-18°)</span>
-            <span class="legend-badge"><span class="legend-line" style="background: #6EA873;"></span>Now</span>
+            <span class="legend-badge"><span class="legend-line" style="background: #5ab9fc;"></span>Target Elevation</span>
+            <span class="legend-badge"><span class="legend-line legend-line-dashed" style="border-color: #94a3b8;"></span><span>Moon (<span id="legendMoonInfo">--% illum</span>)</span></span>
+            <span class="legend-badge"><span class="legend-line" style="background: #f59e0b;"></span>Moon Separation (&lt;25° Glare)</span>
+            <span class="legend-badge"><span class="legend-line legend-line-dashed" style="border-color: #facc15;"></span>Sunset / Sunrise</span>
+            <span class="legend-badge"><span class="legend-line legend-line-dotted" style="border-color: #fb923c;"></span>Astro Twilight (-18°)</span>
+            <span class="legend-badge"><span class="legend-line" style="background: #10b981;"></span>Now</span>
           </div>
         </div>
       </section>
